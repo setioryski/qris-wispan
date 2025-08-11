@@ -47,7 +47,7 @@
             font-weight: 600;
             font-size: 0.9em;
         }
-        .form-group input {
+        .form-group input, .form-group textarea {
             width: 100%;
             padding: 0.75rem 1rem;
             border-radius: 8px;
@@ -55,7 +55,11 @@
             background-color: #f9fafb;
             transition: all 0.2s;
         }
-        .form-group input:focus {
+        .form-group textarea {
+            min-height: 150px;
+            font-family: inherit;
+        }
+        .form-group input:focus, .form-group textarea:focus {
             outline: none;
             border-color: var(--primary-color);
             box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.3);
@@ -188,6 +192,11 @@
                                     <div class="form-group"><label for="familyDeluxePrice">Family Dlx.</label><input type="number" id="familyDeluxePrice" placeholder="350000"></div>
                                 </div>
                             </div>
+                            <div class="form-group">
+                                <label for="whatsappMessage">WhatsApp Message Template</label>
+                                <textarea id="whatsappMessage" placeholder="Enter the message template for WhatsApp."></textarea>
+                                <small style="color: var(--text-light); font-size: 0.8em;">Use placeholders: [fullName], [roomDetails], [checkin], [checkout], [totalPrice]</small>
+                            </div>
                             <button id="saveSettingsButton" type="button" class="action-button">Save Settings</button>
                         </div>
                     </details>
@@ -240,14 +249,19 @@
     <script>
         document.addEventListener('DOMContentLoaded', () => {
             let staticQrisData = null;
+            
+            const defaultMessage = `*Booking Summary:*\n- Name: [fullName]\n- Room: [roomDetails]\n- Check-in: [checkin]\n- Check-out: [checkout]\n- Total Price: Rp.[totalPrice]\n\nDear tamu,\nUntuk melanjutkan proses booking kamar, silakan lakukan transfer sesuai dengan total price ke rekening BCA 8285036204 a/n Setio Ryski Ananda Putera\nAtau ke QRIS diatas\n\nHarap sertakan bukti transfer setelah pembayaran dilakukan. \nTerima kasih 🙏`;
+
             let settings = {
                 prices: { standard: 250000, deluxe: 300000, familyStandard: 300000, familyDeluxe: 350000 },
-                qrisImage: null
+                qrisImage: null,
+                whatsappMessage: defaultMessage
             };
 
             const qrisImageUploader = document.getElementById('qrisImageUploader');
             const qrisImageInput = document.getElementById('qrisImageInput');
             const saveSettingsButton = document.getElementById('saveSettingsButton');
+            const whatsappMessageInput = document.getElementById('whatsappMessage');
             const priceInputs = {
                 standard: document.getElementById('standardPrice'),
                 deluxe: document.getElementById('deluxePrice'),
@@ -272,6 +286,7 @@
                     const value = parseInt(priceInputs[key].value);
                     if (!isNaN(value) && value > 0) settings.prices[key] = value;
                 });
+                settings.whatsappMessage = whatsappMessageInput.value;
                 localStorage.setItem('bookingSettings', JSON.stringify(settings));
                 alert('Settings saved!');
                 loadSettings();
@@ -281,13 +296,17 @@
                 const savedSettings = localStorage.getItem('bookingSettings');
                 if (savedSettings) {
                     settings = JSON.parse(savedSettings);
-                    Object.keys(priceInputs).forEach(key => {
-                        priceInputs[key].value = settings.prices[key];
-                    });
-                    if (settings.qrisImage) {
-                        qrisImageUploader.innerHTML = `<img src="${settings.qrisImage}" alt="QRIS Preview">`;
-                        decodeQrisFromImage(settings.qrisImage);
+                    if(!settings.whatsappMessage) { // Handle case where old settings exist without the message
+                        settings.whatsappMessage = defaultMessage;
                     }
+                }
+                Object.keys(priceInputs).forEach(key => {
+                    priceInputs[key].value = settings.prices[key];
+                });
+                whatsappMessageInput.value = settings.whatsappMessage;
+                if (settings.qrisImage) {
+                    qrisImageUploader.innerHTML = `<img src="${settings.qrisImage}" alt="QRIS Preview">`;
+                    decodeQrisFromImage(settings.qrisImage);
                 }
             }
             
@@ -390,10 +409,11 @@
                 ctx.moveTo(50, 440); ctx.lineTo(width - 50, 440); ctx.stroke();
                 ctx.font = 'bold 32px Arial'; ctx.fillText('Room Details:', 50, 480);
                 let yPos = 520;
-                if (details.rooms.standard > 0) { ctx.font = '30px Arial'; ctx.fillText(`- Standard Room: ${details.rooms.standard}`, 70, yPos); yPos += 40; }
-                if (details.rooms.deluxe > 0) { ctx.font = '30px Arial'; ctx.fillText(`- Deluxe Room: ${details.rooms.deluxe}`, 70, yPos); yPos += 40; }
-                if (details.rooms.familyStandard > 0) { ctx.font = '30px Arial'; ctx.fillText(`- Family Standard: ${details.rooms.familyStandard}`, 70, yPos); yPos += 40; }
-                if (details.rooms.familyDeluxe > 0) { ctx.font = '30px Arial'; ctx.fillText(`- Family Deluxe: ${details.rooms.familyDeluxe}`, 70, yPos); yPos += 40; }
+                ctx.font = '30px Arial';
+                if (details.rooms.standard > 0) { ctx.fillText(`- Standard Room: ${details.rooms.standard}`, 70, yPos); yPos += 40; }
+                if (details.rooms.deluxe > 0) { ctx.fillText(`- Deluxe Room: ${details.rooms.deluxe}`, 70, yPos); yPos += 40; }
+                if (details.rooms.familyStandard > 0) { ctx.fillText(`- Family Standard: ${details.rooms.familyStandard}`, 70, yPos); yPos += 40; }
+                if (details.rooms.familyDeluxe > 0) { ctx.fillText(`- Family Deluxe: ${details.rooms.familyDeluxe}`, 70, yPos); yPos += 40; }
                 ctx.font = 'bold 40px Arial'; ctx.textAlign = 'center';
                 ctx.fillText('Total Amount:', width / 2, yPos + 60);
                 ctx.fillStyle = '#ef4444'; ctx.font = 'bold 65px Arial';
@@ -406,9 +426,25 @@
                     ctx.fillText('Scan to Pay', width / 2, yPos + 680);
                 }
             }
+            
+            function getRoomDetailsString(rooms) {
+                const roomParts = [];
+                if (rooms.standard > 0) roomParts.push(`${rooms.standard} Standard Room`);
+                if (rooms.deluxe > 0) roomParts.push(`${rooms.deluxe} Deluxe Room`);
+                if (rooms.familyStandard > 0) roomParts.push(`${rooms.familyStandard} Family Standard`);
+                if (rooms.familyDeluxe > 0) roomParts.push(`${rooms.familyDeluxe} Family Deluxe`);
+                return roomParts.join(', ');
+            }
 
             function setupModal(details) {
-                const message = `Hello, I would like to confirm my booking. The receipt is attached.\n\n*Booking Summary:*\n- Name: ${details.fullName}\n- Check-in: ${details.checkin}\n- Check-out: ${details.checkout}\n- Total Price: Rp.${details.totalPrice.toLocaleString()}`;
+                const roomDetailsText = getRoomDetailsString(details.rooms);
+                let message = settings.whatsappMessage
+                    .replace('[fullName]', details.fullName)
+                    .replace('[roomDetails]', roomDetailsText)
+                    .replace('[checkin]', details.checkin)
+                    .replace('[checkout]', details.checkout)
+                    .replace('[totalPrice]', details.totalPrice.toLocaleString());
+                
                 document.getElementById('share-details-button').href = `https://wa.me/6282272509773?text=${encodeURIComponent(message)}`;
             }
 
