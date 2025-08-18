@@ -1,189 +1,116 @@
 import React, { useState, useEffect } from 'react';
 import { HomePage } from './pages/HomePage';
 import { PaymentPage } from './pages/PaymentPage';
-import type { PaymentData } from './types';
+import { SettingsPage } from './pages/SettingsPage';
+import type { PaymentData, BookingDetails } from './types';
 
-// Make qrcode available from the global scope (window)
 declare var qrcode: any;
 
-// Utility function to calculate CRC16 checksum, ported from the PHP example
+// A hardcoded static QRIS string for fallback purposes.
+const STATIC_QRIS_PLACEHOLDER = "00020101021126580013ID.CO.QRIS.WWW01189360091100000123450215ID12345678912340303UKE51450014ID.CO.GPN.WWW021500000000000000000303UKE5204580253033605802ID5913My Hotel Bali6004Bali62070701A6304C9A2";
+
 const crc16 = (str: string): string => {
   let crc = 0xFFFF;
-  const strlen = str.length;
-  for (let c = 0; c < strlen; c++) {
+  for (let c = 0; c < str.length; c++) {
     crc ^= str.charCodeAt(c) << 8;
     for (let i = 0; i < 8; i++) {
-      if (crc & 0x8000) {
-        crc = (crc << 1) ^ 0x1021;
-      } else {
-        crc = crc << 1;
-      }
+      if (crc & 0x8000) crc = (crc << 1) ^ 0x1021;
+      else crc = crc << 1;
     }
   }
-  const hex = (crc & 0xFFFF).toString(16).toUpperCase();
-  return hex.padStart(4, '0');
+  return (crc & 0xFFFF).toString(16).toUpperCase().padStart(4, '0');
 };
 
-// Extracts the merchant name (Tag 59) from the static QRIS string.
 const parseMerchantName = (qrisData: string): string => {
-    const tag = '59';
-    const tagIndex = qrisData.indexOf(tag);
-    if (tagIndex === -1) {
-      return 'Merchant'; // Default name if tag not found
-    }
-    
+    const tagIndex = qrisData.indexOf('59');
+    if (tagIndex === -1) return 'Merchant';
     try {
-        const lengthIndex = tagIndex + tag.length;
-        const lengthStr = qrisData.substring(lengthIndex, lengthIndex + 2);
-        const length = parseInt(lengthStr, 10);
-    
-        if (isNaN(length) || length <= 0) {
-          return 'Merchant';
-        }
-
-        const valueIndex = lengthIndex + 2;
-        const merchantName = qrisData.substring(valueIndex, valueIndex + length);
-        return merchantName.trim() || 'Merchant';
-    } catch (e) {
-        console.error("Failed to parse merchant name:", e);
-        return 'Merchant';
-    }
+        const length = parseInt(qrisData.substring(tagIndex + 2, tagIndex + 4), 10);
+        return qrisData.substring(tagIndex + 4, tagIndex + 4 + length).trim() || 'Merchant';
+    } catch (e) { return 'Merchant'; }
 };
 
-// Main logic to generate dynamic QRIS string, ported from PHP
-const generateDynamicQris = (
-  staticQris: string,
-  amount: string,
-  feeType: 'Persentase' | 'Rupiah',
-  feeValue: string,
-  expiresInMinutes: number = 2
-): string => {
-  if (staticQris.length < 4) {
-    throw new Error('Invalid static QRIS data.');
-  }
-
-  const qrisWithoutCrc = staticQris.substring(0, staticQris.length - 4);
-  const step1 = qrisWithoutCrc.replace("010211", "010212");
-  
-  const parts = step1.split("5802ID");
-  if (parts.length !== 2) {
-    throw new Error("QRIS data is not in the expected format (missing '5802ID').");
-  }
-
-  const amountStr = String(parseInt(amount, 10)); // Remove leading zeros and decimals
-  const amountTag = "54" + String(amountStr.length).padStart(2, '0') + amountStr;
-
-  // Add expiration tag (56) is not standard, QRIS uses other methods for expiry.
-  // This is a custom implementation detail for the app's timer.
-  // The official QRIS standard does not define tag 56 for this purpose.
-  // For this generator, we will not add a non-standard tag to the QR string.
-
-
-  let feeTag = "";
-  if (feeValue && parseFloat(feeValue) > 0) {
-    if (feeType === 'Rupiah') {
-      const feeValueStr = String(parseInt(feeValue, 10));
-      feeTag = "55020256" + String(feeValueStr.length).padStart(2, '0') + feeValueStr;
-    } else { // Persentase
-      const feeValueStr = feeValue;
-      feeTag = "55020357" + String(feeValueStr.length).padStart(2, '0') + feeValueStr;
-    }
-  }
-
-  const payload = [parts[0], amountTag, feeTag, "5802ID", parts[1]].join('');
-  
-  const finalCrc = crc16(payload);
-  return payload + finalCrc;
+const generateDynamicQris = (staticQris: string, amount: string): string => {
+  if (staticQris.length < 4) throw new Error('Invalid static QRIS data.');
+  const qrisWithoutCrc = staticQris.slice(0, -4);
+  const dynamicIndicator = qrisWithoutCrc.replace("010211", "010212");
+  const parts = dynamicIndicator.split("5802ID");
+  if (parts.length !== 2) throw new Error("QRIS data is not in the expected format.");
+  const amountStr = String(parseInt(amount, 10));
+  const amountTag = `54${String(amountStr.length).padStart(2, '0')}${amountStr}`;
+  const payload = `${parts[0]}${amountTag}5802ID${parts[1]}`;
+  return payload + crc16(payload);
 };
 
+type Route = 'home' | 'payment' | 'settings';
 
 const App: React.FC = () => {
-  const [route, setRoute] = useState<'home' | 'payment'>('home');
+  const [route, setRoute] = useState<Route>('home');
   const [paymentData, setPaymentData] = useState<PaymentData | null>(null);
 
+  const navigate = (newRoute: Route) => {
+    const hash = newRoute === 'home' ? '' : `#/${newRoute}`;
+    window.location.hash = hash;
+  };
+  
   useEffect(() => {
     const handleUrl = () => {
-      try {
-        const hash = window.location.hash;
-        if (hash.startsWith('#/pay/')) {
-          const encodedData = hash.substring(6);
-          const decodedString = atob(encodedData);
-          const data = JSON.parse(decodedString);
-
-          // Basic validation
-          if (data.qrString && data.amount && data.merchantName && data.expiration && data.duration) {
+      const hash = window.location.hash;
+      if (hash.startsWith('#/pay/')) {
+        try {
+          const data = JSON.parse(atob(hash.substring(6)));
+          if (data.qrString && data.bookingDetails) {
             setPaymentData(data);
             setRoute('payment');
           }
-        }
-      } catch (error) {
-        console.error("Failed to parse payment data from URL:", error);
-        // If parsing fails, just show the home page
-        window.location.hash = '';
+        } catch (error) { navigate('home'); }
+      } else if (hash === '#/settings') {
+        setRoute('settings');
+      } else {
         setRoute('home');
       }
     };
-
     handleUrl();
     window.addEventListener('hashchange', handleUrl);
-
-    return () => {
-      window.removeEventListener('hashchange', handleUrl);
-    };
+    return () => window.removeEventListener('hashchange', handleUrl);
   }, []);
 
-
-  const handleGenerate = (
-      staticQris: string, 
-      amount: string, 
-      feeType: 'Persentase' | 'Rupiah', 
-      feeValue: string,
-      expirationInMinutes: number
-    ) => {
-        const qrString = generateDynamicQris(staticQris, amount, feeType, feeValue, expirationInMinutes);
-        const merchantName = parseMerchantName(staticQris);
-        const newPaymentData: PaymentData = { 
-            qrString, 
-            amount, 
-            merchantName, 
-            expiration: Date.now() + expirationInMinutes * 60000,
-            duration: expirationInMinutes
-        };
-        setPaymentData(newPaymentData);
-
-        // Generate the shareable link and set the hash
-        const dataString = JSON.stringify(newPaymentData);
-        const encodedData = btoa(dataString);
-        window.location.hash = `#/pay/${encodedData}`;
-        
-        setRoute('payment');
+  const handleGenerate = (bookingDetails: BookingDetails, manualQris: string | null, duration: number) => {
+    const baseQris = manualQris || STATIC_QRIS_PLACEHOLDER;
+    const qrString = generateDynamicQris(baseQris, String(bookingDetails.totalPrice));
+    const merchantName = parseMerchantName(baseQris);
+    
+    const newPaymentData: PaymentData = { 
+        qrString, 
+        amount: String(bookingDetails.totalPrice), 
+        merchantName, 
+        expiration: Date.now() + duration * 60000,
+        duration,
+        bookingDetails,
+    };
+    
+    setPaymentData(newPaymentData);
+    window.location.hash = `#/pay/${btoa(JSON.stringify(newPaymentData))}`;
   };
 
-  const handleBackToHome = () => {
-    setPaymentData(null);
-    setRoute('home');
-    window.location.hash = ''; // Clear the hash when going back home
-  };
-  
   const renderContent = () => {
-    // If there is payment data in the state, show the payment page
-    if (paymentData && route === 'payment') {
-        return <PaymentPage paymentData={paymentData} onBack={handleBackToHome} />;
+    switch(route) {
+        case 'payment':
+            return paymentData ? <PaymentPage paymentData={paymentData} onBack={() => navigate('home')} /> : null;
+        case 'settings':
+            return <SettingsPage onBack={() => navigate('home')} />;
+        case 'home':
+        default:
+            return <HomePage onGenerate={handleGenerate} onNavigateToSettings={() => navigate('settings')} />;
     }
-    // Otherwise, show the home page
-    return <HomePage onGenerate={handleGenerate} parseMerchantName={parseMerchantName} />;
-  }
-
+  };
 
   return (
     <div className="min-h-screen font-sans bg-zinc-50 sm:flex sm:items-center sm:justify-center sm:p-4">
       <div className="w-full h-screen bg-white sm:h-auto sm:max-w-sm sm:rounded-3xl sm:shadow-lg sm:overflow-hidden flex flex-col">
-        <main className="flex-grow overflow-y-auto">
+        <main className="flex-grow flex flex-col overflow-y-auto">
             {renderContent()}
         </main>
-        <footer className="text-center text-xs text-zinc-400 py-3 border-t border-zinc-100 flex-shrink-0">
-
-        </footer>
       </div>
     </div>
   );

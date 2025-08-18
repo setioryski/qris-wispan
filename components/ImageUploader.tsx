@@ -1,7 +1,7 @@
 import React, { useState, useRef, useCallback } from 'react';
 import { ImagePlusIcon } from './icons';
 
-// Make jsQR and qrcode available from the global scope (window)
+// Make jsQR available from the global scope (window)
 declare var jsQR: any;
 
 interface ImageUploaderProps {
@@ -71,7 +71,7 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({ onQrDecode }) => {
     <>
       <div
         onClick={handleClick}
-        className={`w-32 h-32 mx-auto flex items-center justify-center border-2 border-dashed rounded-2xl cursor-pointer hover:bg-zinc-50 transition-colors ${statusClasses[scanStatus]}`}
+        className={`w-full h-32 flex items-center justify-center border-2 border-dashed rounded-2xl cursor-pointer hover:bg-zinc-50 transition-colors ${statusClasses[scanStatus]}`}
       >
         <input
           type="file"
@@ -81,11 +81,11 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({ onQrDecode }) => {
           accept="image/png, image/jpeg, image/gif"
         />
         {imagePreview ? (
-          <img src={imagePreview} alt="QRIS preview" className="w-full h-full object-cover rounded-2xl" />
+          <img src={imagePreview} alt="QRIS preview" className="w-auto h-full object-contain rounded-xl p-1" />
         ) : (
           <div className="flex flex-col items-center text-zinc-400">
             <ImagePlusIcon className="text-4xl" />
-            <span className="text-sm mt-2">Upload QRIS</span>
+            <span className="text-sm mt-2">Upload Static QRIS</span>
           </div>
         )}
       </div>
