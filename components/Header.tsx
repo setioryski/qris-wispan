@@ -8,28 +8,22 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({ title, onBack }) => {
   return (
-    <header className="flex items-center justify-between p-4 border-b border-zinc-200">
-      {onBack ? (
-         <button onClick={onBack} className="p-2 text-zinc-600 hover:text-zinc-900">
-            <ChevronLeftIcon />
+    <header className="flex items-center justify-center p-6 bg-blue-500 text-white text-center relative">
+      {onBack && (
+         <button onClick={onBack} className="absolute left-4 p-2 text-white hover:bg-white/20 rounded-full">
+            <ChevronLeftIcon className="text-xl" />
          </button>
-      ) : (
-        <div className="w-9 h-9"></div> // Placeholder for spacing
       )}
-      <h1 className="text-lg font-semibold text-zinc-800">{title}</h1>
-      {onBack ? (
-         <div className="w-9 h-9"></div> // Placeholder for spacing
-      ) : (
-        <a 
-          href="https://github.com/dika-wahyudi" 
-          target="_blank" 
-          rel="noopener noreferrer"
-          className="p-2 text-zinc-600 hover:text-zinc-900"
-          aria-label="GitHub Repository"
-        >
-            <GithubIcon className="text-2xl" />
-        </a>
-      )}
+      <h1 className="text-2xl font-bold">{title}</h1>
+      <a 
+        href="https://github.com/dika-wahyudi" 
+        target="_blank" 
+        rel="noopener noreferrer"
+        className="absolute right-4 p-2 text-white hover:bg-white/20 rounded-full"
+        aria-label="GitHub Repository"
+      >
+          <GithubIcon className="text-2xl" />
+      </a>
     </header>
   );
 };
