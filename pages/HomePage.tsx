@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Header } from '../components/Header';
+import { FormField } from '../components/FormField';
 import { ImageUploader } from '../components/ImageUploader';
 import { ChevronDownIcon, TrashIcon } from '../components/icons';
 import type { DynamicQrisFormData, SavedQrisItem } from '../types';
@@ -24,16 +25,19 @@ export const HomePage: React.FC<HomePageProps> = ({ onGenerate, parseMerchantNam
     transactionFeeValue: '',
   });
   const [staticQrisData, setStaticQrisData] = useState<string | null>(null);
-  const [expiration, setExpiration] = useState<number>(2);
+  const [expiration, setExpiration] = useState<number>(5); // Default expiration to 5 minutes
   const [error, setError] = useState<string | null>(null);
   const [savedQris, setSavedQris] = useState<SavedQrisItem[]>([]);
 
   useEffect(() => {
     try {
         const storedQris = localStorage.getItem('qrisHistory');
-        if (storedQris) setSavedQris(JSON.parse(storedQris));
+        if (storedQris) {
+            setSavedQris(JSON.parse(storedQris));
+        }
     } catch (e) {
-        console.error("Failed to load QRIS history", e);
+        console.error("Failed to load QRIS history from localStorage", e);
+        localStorage.removeItem('qrisHistory');
     }
   }, []);
 
@@ -44,13 +48,24 @@ export const HomePage: React.FC<HomePageProps> = ({ onGenerate, parseMerchantNam
   
   const handleQrDecode = (data: string | null, errorMessage?: string) => {
     setStaticQrisData(data);
-    setError(errorMessage && !data ? errorMessage : null);
+    if (errorMessage && !data) {
+        setError(errorMessage);
+    } else {
+        setError(null);
+    }
     
-    if (data && !savedQris.some(item => item.qrisString === data)) {
-        const merchantName = parseMerchantName(data);
-        const newItem: SavedQrisItem = { merchantName, qrisString: data };
-        const newHistory = [newItem, ...savedQris].slice(0, MAX_SAVED_QRIS);
-        updateSavedQris(newHistory);
+    if (data) {
+        const isDuplicate = savedQris.some(item => item.qrisString === data);
+        if (!isDuplicate) {
+            const merchantName = parseMerchantName(data);
+            const newItem: SavedQrisItem = { merchantName, qrisString: data };
+            
+            let newHistory = [newItem, ...savedQris];
+            if (newHistory.length > MAX_SAVED_QRIS) {
+                newHistory = newHistory.slice(0, MAX_SAVED_QRIS);
+            }
+            updateSavedQris(newHistory);
+        }
     }
   };
 
@@ -59,9 +74,23 @@ export const HomePage: React.FC<HomePageProps> = ({ onGenerate, parseMerchantNam
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
+  const handleUseQris = (qrisString: string) => {
+    setStaticQrisData(qrisString);
+    setError(null);
+  };
+
+  const handleDeleteQris = (qrisStringToDelete: string) => {
+    const newHistory = savedQris.filter(item => item.qrisString !== qrisStringToDelete);
+    updateSavedQris(newHistory);
+    if (staticQrisData === qrisStringToDelete) {
+        setStaticQrisData(null);
+    }
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+
     if (!staticQrisData) {
       setError("Please upload or select a valid static QRIS code first.");
       return;
@@ -70,6 +99,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onGenerate, parseMerchantNam
       setError("Please enter a valid payment amount.");
       return;
     }
+
     try {
       onGenerate(
         staticQrisData,
@@ -79,75 +109,133 @@ export const HomePage: React.FC<HomePageProps> = ({ onGenerate, parseMerchantNam
         expiration
       );
     } catch (err: any) {
-      setError(err.message || 'Failed to generate QRIS code.');
+      setError(err.message || 'Failed to generate QRIS code. Please check the inputs.');
     }
   };
 
   return (
     <>
-      <Header title="QRIS Dynamic Generator" />
-      <main className="p-4 md:p-6 space-y-6">
-        <div className="bg-white/60 backdrop-blur-lg p-6 rounded-2xl shadow-lg border border-white/50">
-          <div className="text-center mb-6">
-            <h2 className="text-lg font-semibold text-gray-800">Upload or Select QRIS</h2>
-            <p className="text-sm text-gray-500">Start by providing a static QRIS code.</p>
+        <Header title="QRIS Dynamic Generator" />
+        
+        <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-4">
+          <div className="flex flex-col items-center justify-center space-y-3">
+            <ImageUploader onQrDecode={handleQrDecode} />
+            {error && <div className="p-3 bg-red-100 text-red-700 rounded-lg text-sm w-full text-center">{error}</div>}
+            {staticQrisData && !error && <div className="p-3 bg-green-100 text-green-700 rounded-lg text-sm truncate w-full">QRIS Scanned: {staticQrisData}</div>}
           </div>
-          <ImageUploader onQrDecode={handleQrDecode} />
-          
-          {error && <p className="mt-4 text-center p-3 rounded-lg bg-red-100 text-red-800 text-sm font-semibold">{error}</p>}
-          
+
           {savedQris.length > 0 && (
-            <div className="mt-6 space-y-2">
-              {savedQris.map((item) => (
-                <div key={item.qrisString} className={`flex items-center justify-between p-3 rounded-lg transition-all duration-300 ${ staticQrisData === item.qrisString ? 'bg-indigo-100 ring-2 ring-indigo-400' : 'bg-gray-100 hover:bg-gray-200' }`}>
-                  <span className="text-sm font-medium text-gray-700 truncate pr-2 flex-1">{item.merchantName}</span>
-                  <div className="flex items-center space-x-2">
-                    <button type="button" onClick={() => setStaticQrisData(item.qrisString)} className="px-4 py-1.5 text-xs font-bold text-white bg-indigo-500 rounded-md hover:bg-indigo-600">Use</button>
-                    <button type="button" onClick={() => updateSavedQris(savedQris.filter(i => i.qrisString !== item.qrisString))} className="p-2 text-gray-500 hover:text-red-500 rounded-full transition-colors"><TrashIcon className="h-4 w-4" /></button>
-                  </div>
-                </div>
-              ))}
+            <div className="space-y-3 pt-2">
+                <h3 className="text-md font-semibold text-zinc-800">Saved QRIS</h3>
+                <ul className="space-y-2 max-h-40 overflow-y-auto pr-2">
+                    {savedQris.map((item) => (
+                        <li 
+                            key={item.qrisString} 
+                            className={`flex items-center justify-between p-3 rounded-lg transition-colors ${
+                                staticQrisData === item.qrisString
+                                ? 'bg-blue-100'
+                                : 'bg-zinc-100 hover:bg-zinc-200'
+                            }`}
+                        >
+                            <span className="text-sm font-medium text-zinc-700 truncate pr-2 flex-1">{item.merchantName}</span>
+                            <div className="flex items-center space-x-2 flex-shrink-0">
+                                <button
+                                    type="button"
+                                    onClick={() => handleUseQris(item.qrisString)}
+                                    className="px-4 py-2 text-xs font-bold text-white bg-blue-500 rounded-md hover:bg-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-400"
+                                >
+                                    Use
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => handleDeleteQris(item.qrisString)}
+                                    className="p-2 text-zinc-500 hover:text-red-500 rounded-full hover:bg-zinc-200 transition-colors"
+                                    aria-label={`Delete ${item.merchantName}`}
+                                >
+                                    <TrashIcon className="h-5 w-5" />
+                                </button>
+                            </div>
+                        </li>
+                    ))}
+                </ul>
             </div>
           )}
-        </div>
 
-        <div className="bg-white/60 backdrop-blur-lg p-6 rounded-2xl shadow-lg border border-white/50">
-          <form onSubmit={handleSubmit} className="space-y-6">
-            <div>
-              <label htmlFor="paymentAmount" className="block mb-2 font-semibold text-gray-700">Jumlah Pembayaran</label>
-              <div className="relative">
-                <span className="absolute inset-y-0 left-0 flex items-center pl-3 text-gray-400">Rp</span>
-                <input id="paymentAmount" type="number" name="paymentAmount" value={formData.paymentAmount} onChange={handleChange} placeholder="0" required className="w-full pl-9 p-3 border border-gray-200 rounded-lg bg-white/50 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition" min="0"/>
-              </div>
+          <FormField label="Payment Amount" htmlFor="paymentAmount">
+            <div className="relative">
+              <span className="absolute inset-y-0 left-0 flex items-center pl-4 text-zinc-500">Rp</span>
+              <input
+                type="number"
+                id="paymentAmount"
+                name="paymentAmount"
+                value={formData.paymentAmount}
+                onChange={handleChange}
+                placeholder="0"
+                required
+                className="w-full p-3 pl-10 bg-zinc-100 rounded-xl placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                min="0"
+              />
             </div>
-          
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div>
-                <label htmlFor="transactionFeeType" className="block mb-2 font-semibold text-gray-700">Tipe Fee</label>
-                <select id="transactionFeeType" name="transactionFeeType" value={formData.transactionFeeType} onChange={handleChange} className="w-full p-3 border border-gray-200 rounded-lg bg-white/50 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition">
-                  <option>Persentase</option>
-                  <option>Rupiah</option>
+          </FormField>
+
+          <FormField label="Transaction Fee (Optional)" htmlFor="transactionFeeType">
+            <div className="flex items-center space-x-2">
+              <div className="relative w-2/5">
+                <select
+                  id="transactionFeeType"
+                  name="transactionFeeType"
+                  value={formData.transactionFeeType}
+                  onChange={handleChange}
+                  className="w-full p-3 bg-zinc-100 rounded-xl placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500 appearance-none pr-10"
+                >
+                  <option value="Persentase">Percent</option>
+                  <option value="Rupiah">Fixed</option>
                 </select>
+                <ChevronDownIcon className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none" />
               </div>
-              <div>
-                <label htmlFor="transactionFeeValue" className="block mb-2 font-semibold text-gray-700">Nilai Fee</label>
-                <input id="transactionFeeValue" type="number" name="transactionFeeValue" value={formData.transactionFeeValue} onChange={handleChange} placeholder="0" className="w-full p-3 border border-gray-200 rounded-lg bg-white/50 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition" min="0" step="any"/>
+              <div className="relative w-3/5">
+                <input
+                  type="number"
+                  id="transactionFeeValue"
+                  name="transactionFeeValue"
+                  value={formData.transactionFeeValue}
+                  onChange={handleChange}
+                  placeholder="0"
+                  className="w-full p-3 bg-zinc-100 rounded-xl placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500 pr-10"
+                  min="0"
+                  step="any"
+                />
+                 <span className="absolute inset-y-0 right-0 flex items-center pr-3 text-zinc-500">
+                  {formData.transactionFeeType === 'Persentase' ? '%' : 'Rp'}
+                 </span>
               </div>
             </div>
-
-            <div>
-              <label htmlFor="expiration" className="block mb-2 font-semibold text-gray-700">Masa Berlaku (menit)</label>
-              <input id="expiration" type="number" value={expiration} onChange={(e) => setExpiration(parseInt(e.target.value, 10))} min="1" className="w-full p-3 border border-gray-200 rounded-lg bg-white/50 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"/>
-            </div>
+          </FormField>
           
-            <div className="pt-2">
-              <button type="submit" className="w-full bg-gradient-to-r from-indigo-500 to-cyan-500 text-white font-bold py-3 px-4 rounded-lg hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition-all duration-300 transform hover:scale-105 shadow-lg">
-                Generate Dynamic QRIS
-              </button>
+          <FormField label="QRIS Expiration" htmlFor="expiration">
+            <div className="relative">
+              <input
+                  type="number"
+                  id="expiration"
+                  name="expiration"
+                  value={expiration}
+                  onChange={(e) => setExpiration(Math.max(1, parseInt(e.target.value, 10)))}
+                  placeholder="5"
+                  min="1"
+                  className="w-full p-3 bg-zinc-100 rounded-xl placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500 pr-20"
+              />
+              <span className="absolute inset-y-0 right-0 flex items-center pr-4 text-zinc-500">
+                minutes
+              </span>
             </div>
-          </form>
-        </div>
-      </main>
+          </FormField>
+
+          <div className="pt-2">
+             <button type="submit" className="w-full bg-blue-600 text-white font-bold py-3 px-4 rounded-xl hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition-colors duration-300 text-lg">
+               Generate QRIS
+             </button>
+          </div>
+        </form>
     </>
   );
 };

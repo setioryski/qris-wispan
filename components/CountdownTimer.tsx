@@ -2,65 +2,67 @@ import React, { useState, useEffect } from 'react';
 
 interface CountdownTimerProps {
     expirationTimestamp: number;
+    initialDurationInSeconds: number;
     onExpire: () => void;
 }
 
-export const CountdownTimer: React.FC<CountdownTimerProps> = ({ expirationTimestamp, onExpire }) => {
-    const [countdown, setCountdown] = useState(0);
+export const CountdownTimer: React.FC<CountdownTimerProps> = ({ expirationTimestamp, initialDurationInSeconds, onExpire }) => {
+    const [timeLeft, setTimeLeft] = useState(initialDurationInSeconds);
 
     useEffect(() => {
-        const calculateCountdown = () => {
+        const calculateTimeLeft = () => {
             const now = Date.now();
             const remaining = Math.max(0, Math.round((expirationTimestamp - now) / 1000));
-            setCountdown(remaining);
+            setTimeLeft(remaining);
             if (remaining <= 0) {
                 onExpire();
             }
         };
 
-        calculateCountdown();
-        const intervalId = setInterval(calculateCountdown, 1000);
+        calculateTimeLeft();
+        const intervalId = setInterval(calculateTimeLeft, 1000);
 
         return () => clearInterval(intervalId);
     }, [expirationTimestamp, onExpire]);
 
-    // Calculate total seconds for the progress ring (assuming a 2-minute countdown)
-    const totalSeconds = 120;
-    const radius = 28;
+    const minutes = Math.floor(timeLeft / 60);
+    const seconds = timeLeft % 60;
+    
+    const radius = 36;
     const circumference = 2 * Math.PI * radius;
-    const progress = countdown / totalSeconds;
+    const progress = Math.max(0, timeLeft / initialDurationInSeconds);
     const strokeDashoffset = circumference * (1 - progress);
 
     return (
-        <div className="relative w-20 h-20 my-4 flex items-center justify-center">
-            <svg className="w-full h-full" viewBox="0 0 60 60">
-                {/* Background circle */}
+        <div className="relative w-24 h-24 my-4 flex flex-col items-center justify-center">
+            <svg className="absolute w-full h-full" viewBox="0 0 80 80">
                 <circle
-                    cx="30"
-                    cy="30"
+                    cx="40"
+                    cy="40"
                     r={radius}
                     fill="none"
                     stroke="#E5E7EB" // zinc-200
-                    strokeWidth="4"
+                    strokeWidth="8"
                 />
-                {/* Progress circle */}
                 <circle
-                    cx="30"
-                    cy="30"
+                    cx="40"
+                    cy="40"
                     r={radius}
                     fill="none"
-                    stroke="#F97316" // orange-500
-                    strokeWidth="4"
+                    stroke={timeLeft > 60 ? "#2563EB" : "#F97316" } // blue-600 or orange-500
+                    strokeWidth="8"
                     strokeDasharray={circumference}
                     strokeDashoffset={strokeDashoffset}
                     strokeLinecap="round"
-                    transform="rotate(-90 30 30)"
-                    style={{ transition: 'stroke-dashoffset 0.5s linear' }}
+                    transform="rotate(-90 40 40)"
+                    style={{ transition: 'stroke-dashoffset 0.5s linear, stroke 0.5s linear' }}
                 />
             </svg>
-            <span className="absolute text-2xl font-semibold text-zinc-800">
-                {countdown}
-            </span>
+            <div className="z-10 text-center">
+                <span className="text-3xl font-bold text-zinc-800 tracking-tight">
+                    {String(minutes).padStart(2, '0')}:{String(seconds).padStart(2, '0')}
+                </span>
+            </div>
         </div>
     );
 };

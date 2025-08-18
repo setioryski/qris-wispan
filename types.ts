@@ -8,7 +8,8 @@ export interface PaymentData {
     qrString: string;
     amount: string;
     merchantName: string;
-    expiration: number;
+    expiration: number; // The expiration timestamp
+    duration: number; // The initial duration in minutes
 }
 
 export interface SavedQrisItem {
