@@ -8,6 +8,7 @@ export interface PaymentData {
     qrString: string;
     amount: string;
     merchantName: string;
+    expiration: number;
 }
 
 export interface SavedQrisItem {

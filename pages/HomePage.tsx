@@ -12,7 +12,8 @@ interface HomePageProps {
     staticQris: string,
     amount: string,
     feeType: 'Persentase' | 'Rupiah',
-    feeValue: string
+    feeValue: string,
+    expiration: number
   ) => void;
   parseMerchantName: (qrisData: string) => string;
 }
@@ -24,6 +25,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onGenerate, parseMerchantNam
     transactionFeeValue: '',
   });
   const [staticQrisData, setStaticQrisData] = useState<string | null>(null);
+  const [expiration, setExpiration] = useState<number>(2);
   const [error, setError] = useState<string | null>(null);
   const [savedQris, setSavedQris] = useState<SavedQrisItem[]>([]);
 
@@ -103,7 +105,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onGenerate, parseMerchantNam
         staticQrisData,
         formData.paymentAmount,
         formData.transactionFeeType,
-        formData.transactionFeeValue
+        formData.transactionFeeValue,
+        expiration
       );
     } catch (err: any) {
       setError(err.message || 'Failed to generate QRIS code. Please check the inputs.');
@@ -208,6 +211,19 @@ export const HomePage: React.FC<HomePageProps> = ({ onGenerate, parseMerchantNam
             </div>
           </FormField>
           
+          <FormField label="QRIS Expiration (minutes)" htmlFor="expiration">
+            <input
+                type="number"
+                id="expiration"
+                name="expiration"
+                value={expiration}
+                onChange={(e) => setExpiration(parseInt(e.target.value, 10))}
+                placeholder="2"
+                min="1"
+                className="w-full p-4 bg-zinc-100 rounded-xl placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+          </FormField>
+
           <div className="pt-4">
              <button type="submit" className="w-full bg-blue-600 text-white font-bold py-4 px-4 rounded-xl hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition-colors duration-300">
                Generate & Pay

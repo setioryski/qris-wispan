@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { HomePage } from './pages/HomePage';
 import { PaymentPage } from './pages/PaymentPage';
 import type { PaymentData } from './types';
@@ -55,7 +55,8 @@ const generateDynamicQris = (
   staticQris: string,
   amount: string,
   feeType: 'Persentase' | 'Rupiah',
-  feeValue: string
+  feeValue: string,
+  expiresInMinutes: number = 2
 ): string => {
   if (staticQris.length < 4) {
     throw new Error('Invalid static QRIS data.');
@@ -72,6 +73,12 @@ const generateDynamicQris = (
   const amountStr = String(parseInt(amount, 10)); // Remove leading zeros and decimals
   const amountTag = "54" + String(amountStr.length).padStart(2, '0') + amountStr;
 
+  // Add expiration tag (56)
+  const expiryDate = new Date(Date.now() + expiresInMinutes * 60000);
+  const formattedExpiry = `${expiryDate.getUTCFullYear()}${(expiryDate.getUTCMonth() + 1).toString().padStart(2, '0')}${expiryDate.getUTCDate().toString().padStart(2, '0')}${expiryDate.getUTCHours().toString().padStart(2, '0')}${expiryDate.getUTCMinutes().toString().padStart(2, '0')}${expiryDate.getUTCSeconds().toString().padStart(2, '0')}`;
+  const expiryTag = "56" + String(formattedExpiry.length).padStart(2, '0') + formattedExpiry;
+
+
   let feeTag = "";
   if (feeValue && parseFloat(feeValue) > 0) {
     if (feeType === 'Rupiah') {
@@ -83,7 +90,7 @@ const generateDynamicQris = (
     }
   }
 
-  const payload = [parts[0], amountTag, feeTag, "5802ID", parts[1]].join('');
+  const payload = [parts[0], amountTag, feeTag, expiryTag, "5802ID", parts[1]].join('');
   
   const finalCrc = crc16(payload);
   return payload + finalCrc;
@@ -94,29 +101,79 @@ const App: React.FC = () => {
   const [route, setRoute] = useState<'home' | 'payment'>('home');
   const [paymentData, setPaymentData] = useState<PaymentData | null>(null);
 
+  useEffect(() => {
+    const handleUrl = () => {
+      try {
+        const hash = window.location.hash;
+        if (hash.startsWith('#/pay/')) {
+          const encodedData = hash.substring(6);
+          const decodedString = atob(encodedData);
+          const data = JSON.parse(decodedString);
+
+          // Basic validation
+          if (data.qrString && data.amount && data.merchantName && data.expiration) {
+            setPaymentData(data);
+            setRoute('payment');
+          }
+        }
+      } catch (error) {
+        console.error("Failed to parse payment data from URL:", error);
+        // If parsing fails, just show the home page
+        window.location.hash = '';
+        setRoute('home');
+      }
+    };
+
+    handleUrl();
+    window.addEventListener('hashchange', handleUrl);
+
+    return () => {
+      window.removeEventListener('hashchange', handleUrl);
+    };
+  }, []);
+
+
   const handleGenerate = (
       staticQris: string, 
       amount: string, 
       feeType: 'Persentase' | 'Rupiah', 
-      feeValue: string
+      feeValue: string,
+      expiration: number
     ) => {
-        const qrString = generateDynamicQris(staticQris, amount, feeType, feeValue);
+        const qrString = generateDynamicQris(staticQris, amount, feeType, feeValue, expiration);
         const merchantName = parseMerchantName(staticQris);
-        setPaymentData({ qrString, amount, merchantName });
+        const newPaymentData: PaymentData = { qrString, amount, merchantName, expiration: Date.now() + expiration * 60000 };
+        setPaymentData(newPaymentData);
+
+        // Generate the shareable link and set the hash
+        const dataString = JSON.stringify(newPaymentData);
+        const encodedData = btoa(dataString);
+        window.location.hash = `#/pay/${encodedData}`;
+        
         setRoute('payment');
   };
 
   const handleBackToHome = () => {
     setPaymentData(null);
     setRoute('home');
+    window.location.hash = ''; // Clear the hash when going back home
   };
+  
+  const renderContent = () => {
+    // If there is payment data in the state, show the payment page
+    if (paymentData && route === 'payment') {
+        return <PaymentPage paymentData={paymentData} onBack={handleBackToHome} />;
+    }
+    // Otherwise, show the home page
+    return <HomePage onGenerate={handleGenerate} parseMerchantName={parseMerchantName} />;
+  }
+
 
   return (
     <div className="min-h-screen font-sans bg-zinc-50 sm:flex sm:items-center sm:justify-center sm:p-4">
       <div className="w-full h-screen bg-white sm:h-auto sm:max-w-sm sm:rounded-3xl sm:shadow-lg sm:overflow-hidden flex flex-col">
         <main className="flex-grow overflow-y-auto">
-            {route === 'home' && <HomePage onGenerate={handleGenerate} parseMerchantName={parseMerchantName} />}
-            {route === 'payment' && paymentData && <PaymentPage paymentData={paymentData} onBack={handleBackToHome} />}
+            {renderContent()}
         </main>
         <footer className="text-center text-xs text-zinc-400 py-3 border-t border-zinc-100 flex-shrink-0">
           Code by Ogya Adyatma Putra & cetass cetass

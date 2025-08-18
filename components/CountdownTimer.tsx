@@ -1,23 +1,34 @@
 import React, { useState, useEffect } from 'react';
 
-const COUNTDOWN_SECONDS = 30;
+interface CountdownTimerProps {
+    expirationTimestamp: number;
+    onExpire: () => void;
+}
 
-export const CountdownTimer: React.FC = () => {
-    const [countdown, setCountdown] = useState(COUNTDOWN_SECONDS);
+export const CountdownTimer: React.FC<CountdownTimerProps> = ({ expirationTimestamp, onExpire }) => {
+    const [countdown, setCountdown] = useState(0);
 
     useEffect(() => {
-        if (countdown <= 0) return;
+        const calculateCountdown = () => {
+            const now = Date.now();
+            const remaining = Math.max(0, Math.round((expirationTimestamp - now) / 1000));
+            setCountdown(remaining);
+            if (remaining <= 0) {
+                onExpire();
+            }
+        };
 
-        const intervalId = setInterval(() => {
-            setCountdown(prev => prev - 1);
-        }, 1000);
+        calculateCountdown();
+        const intervalId = setInterval(calculateCountdown, 1000);
 
         return () => clearInterval(intervalId);
-    }, [countdown]);
+    }, [expirationTimestamp, onExpire]);
 
+    // Calculate total seconds for the progress ring (assuming a 2-minute countdown)
+    const totalSeconds = 120;
     const radius = 28;
     const circumference = 2 * Math.PI * radius;
-    const progress = countdown / COUNTDOWN_SECONDS;
+    const progress = countdown / totalSeconds;
     const strokeDashoffset = circumference * (1 - progress);
 
     return (
